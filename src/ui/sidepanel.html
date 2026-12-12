@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Paper Radar — 学术期刊与论文盯盘</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Left Navigation Rail (3-col Desktop) / Sticky Top Header (Side Panel) -->
+    <aside class="nav-rail" aria-label="导航与工具栏">
+      <div class="rail-brand-row">
+        <div class="brand-left">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <h1 class="brand-title">Paper Radar</h1>
+          <span id="syncStatusText" class="status-text" aria-live="polite">就绪</span>
+          <button id="syncErrorsToggle" class="status-error-pill hidden" type="button" title="查看数据源异常">
+            ! 0
+          </button>
+        </div>
+
+        <div class="rail-top-actions">
+          <button id="syncNowBtn" class="icon-btn" type="button" title="立即刷新数据源" aria-label="立即刷新">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+            <span class="rail-btn-label">刷新</span>
+          </button>
+          <button id="batchAiBtn" class="btn-ai-pill" type="button" title="为当前必看 Top 10 一键生成中文标题与一句话总结" aria-label="AI 简报">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+            </svg>
+            <span>AI 简报</span>
+          </button>
+          <button id="themeToggleBtn" class="icon-btn" type="button" title="切换深浅色主题" aria-label="切换主题">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+            <span class="rail-btn-label">主题</span>
+          </button>
+          <button id="openTabBtn" class="icon-btn" type="button" title="打开全屏三栏阅读器" aria-label="全屏阅读器">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 3 21 3 21 9" />
+              <polyline points="9 21 3 21 3 15" />
+              <line x1="21" y1="3" x2="14" y2="10" />
+              <line x1="3" y1="21" x2="10" y2="14" />
+            </svg>
+          </button>
+          <button id="toggleSettingsBtn" class="icon-btn" type="button" title="设置" aria-label="设置">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+            <span class="rail-btn-label">设置</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="syncErrorsPanel" class="sync-errors-panel hidden"></div>
+
+      <div id="aiProgressBanner" class="ai-progress-banner hidden" aria-live="polite">
+        <div class="ai-progress-info">
+          <strong id="aiProgressText">AI 简报生成中 0/0</strong>
+          <span class="ai-progress-hint">请保持面板打开，每篇完成后自动保存</span>
+        </div>
+        <button id="cancelBatchAiBtn" class="btn btn-danger btn-xs" type="button">取消</button>
+      </div>
+
+      <div id="toastBanner" class="toast-banner hidden" role="status" aria-live="polite"></div>
+
+      <!-- Integrated Search + Active Online Search -->
+      <div class="search-bar-row">
+        <div class="search-input-wrap">
+          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <input
+            id="searchInput"
+            class="search-input"
+            type="search"
+            placeholder="搜索本地或按回车全网搜..."
+            aria-label="搜索论文"
+          />
+        </div>
+        <button id="onlineSearchBtn" class="btn btn-primary btn-sm online-search-btn" type="button" title="从 arXiv 与 OpenAlex 主动全网检索并入库">
+          全网搜
+        </button>
+      </div>
+
+      <!-- Navigation Tabs + Filter Toggle -->
+      <div class="nav-row">
+        <nav class="view-tabs" aria-label="论文视图">
+          <button class="tab-btn active" type="button" data-tab="inbox">
+            <svg class="tab-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
+              <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+            </svg>
+            <span class="tab-label">必看</span>
+            <span id="countInbox" class="tab-count">0</span>
+          </button>
+          <button class="tab-btn" type="button" data-tab="starred">
+            <svg class="tab-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+            </svg>
+            <span class="tab-label">收藏</span>
+            <span id="countStarred" class="tab-count">0</span>
+          </button>
+          <button class="tab-btn" type="button" data-tab="all">
+            <svg class="tab-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="8" y1="6" x2="21" y2="6" />
+              <line x1="8" y1="12" x2="21" y2="12" />
+              <line x1="8" y1="18" x2="21" y2="18" />
+              <line x1="3" y1="6" x2="3.01" y2="6" />
+              <line x1="3" y1="12" x2="3.01" y2="12" />
+              <line x1="3" y1="18" x2="3.01" y2="18" />
+            </svg>
+            <span class="tab-label">全部</span>
+            <span id="countAll" class="tab-count">0</span>
+          </button>
+        </nav>
+
+        <button id="filterToggleBtn" class="btn-text filter-toggle-btn" type="button" aria-expanded="false">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+          </svg>
+          <span>筛选</span>
+        </button>
+      </div>
+
+      <!-- Collapsible Filter Drawer -->
+      <section id="filterDrawer" class="filter-drawer hidden" aria-label="筛选条件">
+        <div class="filter-drawer-row">
+          <select id="venueFilter" class="select-input" aria-label="按来源筛选">
+            <option value="all">全部来源</option>
+          </select>
+          <label class="checkbox-pill">
+            <input id="hasCodeFilter" type="checkbox" />
+            <span>仅看有代码</span>
+          </label>
+          <label class="checkbox-pill">
+            <input id="includeLowScoreFilter" type="checkbox" />
+            <span>含低分/已隐藏</span>
+          </label>
+        </div>
+      </section>
+
+      <!-- Starred Action Bar -->
+      <div id="starredActionBar" class="starred-action-bar hidden">
+        <span class="starred-hint">收藏论文不会被自动清理</span>
+        <button id="exportMdBtn" class="btn btn-primary btn-xs" type="button">导出 MD</button>
+      </div>
+
+      <!-- Dynamic Topic Buckets -->
+      <div class="rail-section-label">专题分桶</div>
+      <div id="bucketPills" class="bucket-pills" role="tablist" aria-label="专题分桶"></div>
+    </aside>
+
+    <!-- Middle Column: Feed List -->
+    <main id="radarView" class="feed-column">
+      <div id="feedHeader" class="feed-header">
+        <div class="feed-header-left">
+          <span id="feedHeaderTitle" class="feed-header-title">必看简报</span>
+          <span id="feedHeaderCount" class="feed-header-count">0 篇</span>
+        </div>
+        <div class="feed-header-controls">
+          <select id="sortSelect" class="sort-select" aria-label="排序方式">
+            <option value="score">推荐度</option>
+            <option value="date">最新发表</option>
+            <option value="stars">开源 Star</option>
+          </select>
+          <button id="markAllReadBtn" class="btn-text btn-xs" type="button" title="将当前列表全部标为已读">
+            全部已读
+          </button>
+        </div>
+      </div>
+
+      <section id="paperList" class="paper-list" aria-live="polite"></section>
+
+      <div id="expandMoreContainer" class="expand-more-wrap hidden">
+        <button id="expandMoreBtn" class="btn-text expand-more-btn" type="button"></button>
+      </div>
+
+      <div id="emptyState" class="empty-state hidden">
+        <p id="emptyStateText">当前视图暂无论文。点击刷新按钮拉取最新期刊与 arXiv 论文。</p>
+      </div>
+    </main>
+
+    <!-- Right Column: Editorial Reader Pane (Desktop >= 1024px) -->
+    <aside id="detailPane" class="reader-column hidden" aria-label="论文详情">
+      <div id="detailPaneContent" class="reader-canvas">
+        <div class="detail-placeholder">
+          <p>在左侧选择一篇论文，开始沉浸式阅读与速读分析。</p>
+          <p class="shortcut-hint">快捷键：j / k 切换 · s 收藏 · e 已读 · o 打开 PDF · / 搜索</p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Settings View -->
+    <section id="settingsView" class="settings-view hidden" aria-label="扩展设置">
+      <div class="settings-canvas">
+        <div class="settings-header">
+          <h2>设置</h2>
+          <div class="settings-header-actions">
+            <button id="saveSettingsBtn" class="btn btn-primary btn-sm" type="button">保存设置</button>
+            <button id="closeSettingsBtn" class="btn btn-ghost btn-sm" type="button">返回列表</button>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <!-- 1. Domain Packs & Config Share -->
+          <section class="settings-card">
+            <h3>领域预设包 &amp; 配置分享</h3>
+            <p class="field-hint">一键切换预设学科配置（保留您的 LLM Key 与主题设置），或导出/导入脱敏配置与他人共享。</p>
+            <div id="domainPacksList" class="packs-list"></div>
+            <div class="config-share-row">
+              <button id="exportConfigBtn" class="btn btn-ghost btn-sm" type="button">导出脱敏配置 JSON</button>
+              <button id="importConfigBtn" class="btn btn-ghost btn-sm" type="button">导入配置 JSON</button>
+              <input id="importConfigFile" class="hidden" type="file" accept="application/json,.json" />
+            </div>
+          </section>
+
+          <!-- 2. Subscribed Journals (Real-time Online Search) -->
+          <section class="settings-card">
+            <h3>订阅期刊管理</h3>
+            <p class="field-hint">通过 OpenAlex + Crossref 实时搜索任意中英文学术期刊，点击即可加入订阅清单。</p>
+            <div class="journal-search-row">
+              <input id="journalSearchInput" type="text" placeholder="输入期刊名或 ISSN（如 Nature、TPAMI、TACL）..." />
+              <button id="journalSearchBtn" class="btn btn-primary btn-sm" type="button">搜索期刊</button>
+            </div>
+            <div id="journalSearchResults" class="journal-search-results hidden"></div>
+            <div id="subscribedJournalsList" class="sources-list"></div>
+          </section>
+
+          <!-- 3. arXiv Categories & Custom RSS -->
+          <section class="settings-card">
+            <h3>arXiv 学科分类 &amp; 自定义 RSS</h3>
+            <p class="field-hint">勾选常用 arXiv 学科分类，或手动填写额外分类代码（如 <code>cs.DB</code>）。</p>
+            <div id="arxivCategoriesList" class="arxiv-grid"></div>
+            <div class="form-group">
+              <label for="customArxivInput">额外 arXiv 分类（英文逗号分隔）</label>
+              <input id="customArxivInput" type="text" placeholder="如 cs.DB, math.PR" />
+            </div>
+            <div class="form-group">
+              <label class="checkbox-inline">
+                <input id="enableHfDailyCheckbox" type="checkbox" />
+                <span>启用 HuggingFace Daily Papers 开源代码与星标富化</span>
+              </label>
+            </div>
+            <div class="form-group">
+              <label for="customRssInput">自定义 RSS / Atom URL（每行一个）</label>
+              <textarea id="customRssInput" rows="3" placeholder="https://example.com/journal/rss.xml"></textarea>
+            </div>
+          </section>
+
+          <!-- 4. Custom Topics (Topics = Left Buckets) -->
+          <section class="settings-card">
+            <h3>自定义专题分桶</h3>
+            <p class="field-hint">每个专题对应左侧一个分桶；关键词请用英文逗号 <code>,</code> 分隔。</p>
+            <div id="topicsEditorList" class="topics-editor-list"></div>
+            <div>
+              <button id="addTopicBtn" class="btn btn-ghost btn-sm" type="button">+ 新增专题</button>
+            </div>
+            <div class="form-group">
+              <label for="negativeKeywordsInput">负向过滤词（命中扣 5 分）</label>
+              <textarea id="negativeKeywordsInput" rows="2"></textarea>
+            </div>
+            <div class="form-group">
+              <label for="labWhitelistInput">机构 / 实验室白名单（命中 +2 分）</label>
+              <textarea id="labWhitelistInput" rows="2"></textarea>
+            </div>
+          </section>
+
+          <!-- 5. Reading Mode & Sync -->
+          <section class="settings-card">
+            <h3>阅读视角 &amp; 同步</h3>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="readingModeSelect">AI 速读视角</label>
+                <select id="readingModeSelect" class="select-input">
+                  <option value="job-engineering">求职 / 工程落地</option>
+                  <option value="academic-research">科研读论文</option>
+                  <option value="industry-brief">行业趋势速扫</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="refreshHoursSelect">自动刷新间隔</label>
+                <select id="refreshHoursSelect" class="select-input">
+                  <option value="1">每 1 小时</option>
+                  <option value="6">每 6 小时（推荐）</option>
+                  <option value="12">每 12 小时</option>
+                  <option value="24">每 24 小时</option>
+                  <option value="0">关闭自动刷新</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="themeSelect">外观主题</label>
+                <select id="themeSelect" class="select-input">
+                  <option value="system">跟随系统</option>
+                  <option value="light">暖纸浅色</option>
+                  <option value="dark">暖炭深色</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="inboxThresholdInput">必看最低本地分</label>
+                <input id="inboxThresholdInput" type="number" min="1" max="20" step="1" />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="topPerBucketInput">每桶默认展示数</label>
+                <input id="topPerBucketInput" type="number" min="1" max="10" step="1" />
+              </div>
+              <div class="form-group">
+                <label for="topBriefLimitInput">必看简报总上限</label>
+                <input id="topBriefLimitInput" type="number" min="1" max="30" step="1" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="openAlexKeyInput">OpenAlex API Key（可选）</label>
+              <input id="openAlexKeyInput" type="password" placeholder="留空也可单页拉取" autocomplete="off" />
+            </div>
+          </section>
+
+          <!-- 6. OpenAI-Compatible LLM -->
+          <section class="settings-card">
+            <h3>OpenAI 兼容大模型（可选）</h3>
+            <div class="security-warning">
+              <strong>安全提示：</strong>API Key 仅保存在本机 <code>chrome.storage.local</code> 中，且 AI 请求仅在您手动点击时从当前面板发起。导出配置时会自动脱敏剥离所有密钥。
+            </div>
+
+            <div class="form-group">
+              <label class="checkbox-inline">
+                <input id="llmEnabledCheckbox" type="checkbox" />
+                <span>启用 AI 简报与 4 点速读卡片</span>
+              </label>
+            </div>
+
+            <div class="form-group">
+              <label for="llmBaseUrlInput">Base URL（DeepSeek / Qwen / OpenAI / Ollama）</label>
+              <input id="llmBaseUrlInput" type="url" placeholder="https://api.deepseek.com/v1 或 http://localhost:11434/v1" />
+            </div>
+
+            <div class="form-group">
+              <label for="llmApiKeyInput">API Key（本地 Ollama 可留空）</label>
+              <div class="input-with-btn">
+                <input id="llmApiKeyInput" type="password" placeholder="sk-..." autocomplete="off" />
+                <button id="clearApiKeyBtn" class="btn btn-ghost btn-sm" type="button">清除 Key</button>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="llmModelInput">模型名称 (Model)</label>
+                <input id="llmModelInput" type="text" placeholder="deepseek-chat / qwen2.5:7b" />
+              </div>
+              <div class="form-group">
+                <label for="llmBatchLimitInput">单次批量精排上限</label>
+                <input id="llmBatchLimitInput" type="number" min="1" max="50" step="1" />
+              </div>
+            </div>
+
+            <div class="llm-test-row">
+              <button id="saveAndTestLlmBtn" class="btn btn-primary btn-sm" type="button">
+                保存并测试连接
+              </button>
+              <span id="llmTestStatus" class="llm-test-status"></span>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- First-Run Domain Onboarding Modal -->
+    <div id="onboardingOverlay" class="onboarding-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
+      <div class="onboarding-card">
+        <h2 id="onboardingTitle">选择你的研究领域或从空白开始</h2>
+        <p class="onboarding-sub">Paper Radar 支持任意学术期刊、arXiv 学科与自定义专题，随时可在设置中自由调整。</p>
+        <div id="onboardingPacksList" class="onboarding-packs-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>

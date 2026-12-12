@@ -1,0 +1,10 @@
+{
+  "name": "paper-radar-extension",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-build Chrome/Edge MV3 extension for Embodied AI & Robotics paper tracking",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}
