@@ -138,6 +138,10 @@ export function normalizePaperRecord(raw, settings, nowMsValue = Date.now()) {
     extracted.pdfUrl ||
     (arxivId ? `https://arxiv.org/pdf/${arxivId}.pdf` : '');
 
+  const affiliations = Array.isArray(raw.affiliations)
+    ? [...new Set(raw.affiliations.map((a) => String(a || '').trim()).filter(Boolean))].slice(0, 4)
+    : [];
+
   const basePaper = {
     id: makePaperId({ arxivId, doi, id: raw.id, paperUrl, title }),
     arxivId,
@@ -145,6 +149,9 @@ export function normalizePaperRecord(raw, settings, nowMsValue = Date.now()) {
     title,
     abstract,
     authors,
+    affiliations,
+    volume: String(raw.volume || '').trim(),
+    issue: String(raw.issue || '').trim(),
     publishedAt: toIsoDate(raw.publishedAt, nowMsValue),
     fetchedAt: toIsoDate(raw.fetchedAt, nowMsValue),
     venue,
@@ -517,6 +524,16 @@ export async function fetchOpenAlexSource(sourceConfig, settings = DEFAULT_SETTI
     const authors = Array.isArray(work.authorships)
       ? work.authorships.map((a) => a?.author?.display_name).filter(Boolean)
       : [];
+    const affiliations = Array.isArray(work.authorships)
+      ? [
+          ...new Set(
+            work.authorships
+              .flatMap((a) => (Array.isArray(a?.institutions) ? a.institutions : []))
+              .map((inst) => String(inst?.display_name || '').trim())
+              .filter(Boolean)
+          )
+        ].slice(0, 4)
+      : [];
 
     const doi = normalizeDoi(work.doi || '');
     const arxivId = normalizeArxivId(work.ids?.arxiv || '');
@@ -542,6 +559,9 @@ export async function fetchOpenAlexSource(sourceConfig, settings = DEFAULT_SETTI
         title: work.display_name || work.title || '',
         abstract,
         authors,
+        affiliations,
+        volume: String(work.biblio?.volume || '').trim(),
+        issue: String(work.biblio?.issue || '').trim(),
         publishedAt: work.publication_date || work.created_date,
         fetchedAt: currentMs,
         venue,
@@ -1282,6 +1302,16 @@ export async function fetchCrossrefSource(sourceConfig, settings = DEFAULT_SETTI
           .map((a) => [a?.given, a?.family].filter(Boolean).join(' ') || a?.name || '')
           .filter(Boolean)
       : [];
+    const affiliations = Array.isArray(item.author)
+      ? [
+          ...new Set(
+            item.author
+              .flatMap((a) => (Array.isArray(a?.affiliation) ? a.affiliation : []))
+              .map((aff) => String(aff?.name || '').trim())
+              .filter(Boolean)
+          )
+        ].slice(0, 4)
+      : [];
     const doi = normalizeDoi(item.DOI || '');
     const venue =
       sourceConfig.venue ||
@@ -1301,6 +1331,9 @@ export async function fetchCrossrefSource(sourceConfig, settings = DEFAULT_SETTI
         title,
         abstract,
         authors,
+        affiliations,
+        volume: String(item.volume || '').trim(),
+        issue: String(item.issue || '').trim(),
         publishedAt: parseCrossrefDate(item, currentMs),
         fetchedAt: currentMs,
         venue,

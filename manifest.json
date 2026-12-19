@@ -31,6 +31,7 @@
   "host_permissions": [
     "https://export.arxiv.org/*",
     "https://rss.arxiv.org/*",
+    "https://arxiv.org/*",
     "https://ieeexplore.ieee.org/*",
     "https://www.science.org/*",
     "https://api.openalex.org/*",

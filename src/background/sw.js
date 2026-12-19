@@ -3,9 +3,16 @@ import {
   getSettings,
   loadAllData,
   upsertPapers,
+  upsertSinglePaper,
+  updatePaperEnrichment,
   saveSyncMeta,
   computeUnreadBadgeCount
 } from '../shared/storage.js';
+import {
+  fetchS2PaperDetail,
+  fetchS2PaperRelations,
+  fetchAndParseArxivHtml
+} from '../shared/reader-enrichment.js';
 import { fetchAllEnabledSources, searchPapersOnline, searchJournalsOnline } from './sources.js';
 
 let activeSyncPromise = null;
@@ -144,13 +151,22 @@ export function handleMessage(message, _sender, sendResponse) {
   const type = message?.type;
   const searchOnlineMsg = MSG.SEARCH_ONLINE || 'SEARCH_ONLINE';
   const searchJournalsMsg = MSG.SEARCH_JOURNALS || 'SEARCH_JOURNALS';
+  const addSinglePaperMsg = MSG.ADD_SINGLE_PAPER || 'ADD_SINGLE_PAPER';
+  const fetchPaperDetailMsg = MSG.FETCH_PAPER_DETAIL || 'FETCH_PAPER_DETAIL';
+  const fetchPaperRefsMsg = MSG.FETCH_PAPER_REFS || 'FETCH_PAPER_REFS';
+  const fetchArxivHtmlMsg = MSG.FETCH_ARXIV_HTML || 'FETCH_ARXIV_HTML';
+
   if (
     type !== MSG.SYNC_NOW &&
     type !== MSG.UPDATE_BADGE &&
     type !== MSG.UPDATE_ALARM &&
     type !== MSG.GET_SYNC_STATUS &&
     type !== searchOnlineMsg &&
-    type !== searchJournalsMsg
+    type !== searchJournalsMsg &&
+    type !== addSinglePaperMsg &&
+    type !== fetchPaperDetailMsg &&
+    type !== fetchPaperRefsMsg &&
+    type !== fetchArxivHtmlMsg
   ) {
     return false;
   }
@@ -193,14 +209,10 @@ export function handleMessage(message, _sender, sendResponse) {
       if (type === searchOnlineMsg) {
         const settings = await getSettings();
         const result = await searchPapersOnline(message.query, settings);
-        const upsertResult = await upsertPapers(result.papers, settings);
-        await updateBadge();
         sendResponse({
           ok: true,
           count: result.papers.length,
-          added: upsertResult?.added ?? 0,
-          updated: upsertResult?.updated ?? 0,
-          paperIds: result.papers.map((p) => p.id),
+          papers: result.papers,
           errors: result.errors
         });
         return;
@@ -215,6 +227,72 @@ export function handleMessage(message, _sender, sendResponse) {
         const settings = await getSettings();
         const { results, errors } = await searchJournalsOnline(query, settings);
         sendResponse({ ok: true, results, errors });
+        return;
+      }
+
+      if (type === addSinglePaperMsg) {
+        const rawPaper = message.paper;
+        if (!rawPaper || typeof rawPaper !== 'object') {
+          sendResponse({ ok: false, error: 'Paper payload is required' });
+          return;
+        }
+        const settings = await getSettings();
+        const initialUserState = message.initialStatus
+          ? { status: message.initialStatus }
+          : null;
+        const addedResult = await upsertSinglePaper(rawPaper, settings, initialUserState);
+        await updateBadge();
+        sendResponse({
+          ok: true,
+          paperId: addedResult.paperId,
+          paper: addedResult.paper,
+          added: addedResult.added
+        });
+        return;
+      }
+
+      if (type === fetchPaperDetailMsg) {
+        const targetPaper = message.paper;
+        if (!targetPaper || typeof targetPaper !== 'object') {
+          sendResponse({ ok: false, error: 'Paper is required' });
+          return;
+        }
+        const detail = await fetchS2PaperDetail(targetPaper);
+        const paperId = message.paperId || targetPaper.id;
+        if (paperId) {
+          await updatePaperEnrichment(paperId, detail).catch(() => {});
+        }
+        sendResponse({ ok: true, detail });
+        return;
+      }
+
+      if (type === fetchPaperRefsMsg) {
+        const targetPaper = message.paper;
+        if (!targetPaper || typeof targetPaper !== 'object') {
+          sendResponse({ ok: false, error: 'Paper is required', references: [], citations: [] });
+          return;
+        }
+        const { references, citations } = await fetchS2PaperRelations(targetPaper);
+        sendResponse({ ok: true, references, citations });
+        return;
+      }
+
+      if (type === fetchArxivHtmlMsg) {
+        const arxivId = String(message.arxivId || '').trim();
+        if (!arxivId) {
+          sendResponse({ ok: false, unavailable: true, error: 'Missing arxivId' });
+          return;
+        }
+        const outline = await fetchAndParseArxivHtml(arxivId);
+        if (outline?.unavailable) {
+          sendResponse({
+            ok: false,
+            unavailable: true,
+            error: outline.reason || 'HTML unavailable'
+          });
+          return;
+        }
+        sendResponse({ ok: true, outline });
       }
     } catch (err) {
       sendResponse({ ok: false, error: err?.message || String(err) });

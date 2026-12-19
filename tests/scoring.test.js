@@ -5,6 +5,7 @@ import {
   DEFAULT_SETTINGS,
   DOMAIN_PACKS,
   READING_MODES,
+  READING_STATUS,
   ARXIV_CATEGORIES,
   MSG,
   PRESET_SOURCES
@@ -21,7 +22,12 @@ import {
   findDuplicateId,
   mergePaperRecords,
   isInboxPaper,
-  selectTopBriefingPapers
+  selectTopBriefingPapers,
+  normalizeUserReadingStatus,
+  isSubscribedJournalPaper,
+  getTimeBucket,
+  extractPaperSignals,
+  segmentAbstractSentences
 } from '../src/shared/scoring.js';
 
 test('normalizeArxivId and normalizeDoi handle URLs, prefixes, and versions', () => {
@@ -417,4 +423,121 @@ test('V4 generic discipline scoring, blank mode, and dynamic topic grouping', ()
   );
   assert.equal(topBlank.groupedTop[0].bucket.id, 'general');
   assert.equal(topBlank.topPapers.length, 1);
+});
+
+test('V5 constants, unmatched bucket, reading status, journal match, time bucket, signals, and abstract segmentation', () => {
+  assert.equal(MSG.FETCH_PAPER_DETAIL, 'FETCH_PAPER_DETAIL');
+  assert.equal(MSG.FETCH_ARXIV_HTML, 'FETCH_ARXIV_HTML');
+  assert.equal(MSG.FETCH_PAPER_REFS, 'FETCH_PAPER_REFS');
+  assert.equal(MSG.ADD_SINGLE_PAPER, 'ADD_SINGLE_PAPER');
+  assert.deepEqual(READING_STATUS, { UNREAD: 'unread', TO_READ: 'to-read', DONE: 'done' });
+  assert.deepEqual(READING_MODES['academic-research'].actionTags, ['必读精研', '方法参考', '了解即可']);
+
+  // classifyPaperBucket returns 'unmatched' when topics exist but none match
+  assert.equal(
+    classifyPaperBucket(
+      { title: 'Quantum Gravity in Curved Spacetime', abstract: 'Black hole thermodynamics.' },
+      DEFAULT_SETTINGS
+    ),
+    'unmatched'
+  );
+
+  assert.equal(normalizeUserReadingStatus({}), 'unread');
+  assert.equal(normalizeUserReadingStatus({ read: true }), 'done');
+  assert.equal(normalizeUserReadingStatus({ status: 'to-read', read: false }), 'to-read');
+
+  // isSubscribedJournalPaper
+  assert.equal(
+    isSubscribedJournalPaper({ venue: 'ieee ra-l' }, DEFAULT_SETTINGS),
+    true
+  );
+  assert.equal(
+    isSubscribedJournalPaper({ venue: 'Random Workshop' }, DEFAULT_SETTINGS),
+    false
+  );
+
+  // getTimeBucket
+  const now = Date.parse('2025-04-10T12:00:00Z');
+  assert.equal(getTimeBucket({ publishedAt: '2025-04-10T06:00:00Z' }, now).id, 'today');
+  assert.equal(getTimeBucket({ publishedAt: '2025-04-06T06:00:00Z' }, now).id, 'week');
+  assert.equal(getTimeBucket({ publishedAt: '2025-03-01T06:00:00Z' }, now).id, 'earlier');
+
+  // extractPaperSignals (max 4, no numeric score)
+  const signals = extractPaperSignals(
+    {
+      codeStars: 1250,
+      citationCount: 42,
+      authors: ['Stanford'],
+      hasRealRobotSignal: true,
+      venue: 'IEEE RA-L'
+    },
+    DEFAULT_SETTINGS
+  );
+  assert.equal(signals.length, 4);
+  assert.equal(signals[0].label, '★1.3k');
+  assert.equal(signals[1].label, '被引 42');
+
+  // segmentAbstractSentences
+  assert.deepEqual(segmentAbstractSentences(''), []);
+  const segs = segmentAbstractSentences(
+    'Robotic manipulation faces generalization challenges. We propose a diffusion policy framework. Experiments demonstrate 92% success rate on real robots. Code is available at https://github.com/org/repo.'
+  );
+  assert.equal(segs.length, 4);
+  assert.equal(segs[0].role, 'background');
+  assert.equal(segs[1].role, 'method');
+  assert.equal(segs[2].role, 'result');
+  assert.equal(segs[3].role, 'code');
+
+  // selectTopBriefingPapers with unreadOnly: true & subscribed journal bypass
+  const papers = {
+    'j-low': {
+      id: 'j-low',
+      title: 'Unmatched Topic Journal Paper',
+      venue: 'IEEE RA-L',
+      score: 1,
+      publishedAt: '2025-04-10T08:00:00Z'
+    },
+    'done-p': {
+      id: 'done-p',
+      title: 'VLA Manipulation Policy',
+      venue: 'arXiv cs.RO',
+      score: 8,
+      publishedAt: '2025-04-10T09:00:00Z'
+    }
+  };
+  const states = {
+    'done-p': { status: 'done', read: true }
+  };
+  const resUnread = selectTopBriefingPapers(papers, states, DEFAULT_SETTINGS, {
+    nowMs: now,
+    unreadOnly: true
+  });
+  assert.deepEqual(resUnread.topIds, ['j-low']);
+
+  // mergePaperRecords preserves V5 enrichment fields
+  const mergedV5 = mergePaperRecords(
+    {
+      id: 'doi:1',
+      volume: '10',
+      citationCount: 15,
+      tldr: 'Short TLDR',
+      s2PaperId: 's2-abc',
+      s2EnrichedAt: '2025-04-01T00:00:00Z',
+      affiliations: ['MIT']
+    },
+    {
+      id: 'doi:1',
+      issue: '4',
+      citationCount: 20,
+      openAccessPdfUrl: 'https://example.org/oa.pdf',
+      affiliations: ['Stanford']
+    }
+  );
+  assert.equal(mergedV5.volume, '10');
+  assert.equal(mergedV5.issue, '4');
+  assert.equal(mergedV5.citationCount, 20);
+  assert.equal(mergedV5.tldr, 'Short TLDR');
+  assert.equal(mergedV5.s2PaperId, 's2-abc');
+  assert.equal(mergedV5.openAccessPdfUrl, 'https://example.org/oa.pdf');
+  assert.deepEqual(mergedV5.affiliations, ['MIT', 'Stanford']);
 });

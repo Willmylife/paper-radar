@@ -442,4 +442,98 @@ test('batchRerankPapers uses dynamic settings.topics and readingMode in prompt',
   assert.match(sysPrompt, /基因编辑与递送/);
   assert.match(sysPrompt, /科研创新性/);
   assert.equal(persisted[0].aiTitleZh, '基因编辑新载体');
+  assert.equal(persisted[0].aiActionTag, '必读精研');
+});
+
+test('batchRerankPapers uses readingMode-specific actionTags for academic-research and industry-brief', async () => {
+  const prompts = [];
+  let callIdx = 0;
+  const mockFetch = async (_url, init) => {
+    callIdx += 1;
+    const body = JSON.parse(init.body);
+    prompts.push(body.messages[0].content);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                aiScore: 6.5,
+                aiTitleZh: '测试标题',
+                aiOneLiner: '测试一句话',
+                aiReason: '测试理由',
+              }),
+            },
+          },
+        ],
+      }),
+    };
+  };
+
+  const r1 = [];
+  await batchRerankPapers(
+    [{ id: 'p1', title: 'T1', venue: 'Nature', abstract: 'A1' }],
+    {
+      readingMode: 'academic-research',
+      llm: { baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk', model: 'deepseek-chat', batchLimit: 5 },
+    },
+    { fetchFn: mockFetch, onItemDone: async (item) => r1.push(item) }
+  );
+  assert.match(prompts[0], /必读精研/);
+  assert.equal(r1[0].aiActionTag, '方法参考');
+
+  const r2 = [];
+  await batchRerankPapers(
+    [{ id: 'p2', title: 'T2', venue: 'Nature', abstract: 'A2' }],
+    {
+      readingMode: 'industry-brief',
+      llm: { baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk', model: 'deepseek-chat', batchLimit: 5 },
+    },
+    { fetchFn: mockFetch, onItemDone: async (item) => r2.push(item) }
+  );
+  assert.match(prompts[1], /重点跟进/);
+  assert.equal(r2[0].aiActionTag, '趋势参考');
+});
+
+test('generateInterviewSummary includes extraContext truncated to 2500 chars', async () => {
+  let userPrompt = '';
+  const mockFetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    userPrompt = body.messages[1].content;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        model: 'deepseek-chat',
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                baselineGap: 'A',
+                architectureIO: 'B',
+                hardwareBenchmarks: 'C',
+                codeCritique: 'D',
+              }),
+            },
+          },
+        ],
+      }),
+    };
+  };
+
+  const longExtra = 'Z'.repeat(3000);
+  await generateInterviewSummary(
+    { id: 'p-extra', title: 'Paper', venue: 'arXiv', abstract: 'Short abstract' },
+    { baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk', model: 'deepseek-chat' },
+    undefined,
+    mockFetch,
+    'academic-research',
+    longExtra
+  );
+
+  assert.match(userPrompt, /正文摘录（引言\/结论）/);
+  const zCount = (userPrompt.match(/Z/g) || []).length;
+  assert.equal(zCount, 2500);
 });

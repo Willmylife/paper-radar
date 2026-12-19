@@ -334,6 +334,7 @@ export async function testLlmConnection(llmConfig, signal, fetchFn = globalThis.
 const READING_MODE_PROMPTS = {
   'job-engineering': {
     role: '资深技术算法面试官与工程架构专家',
+    actionTags: ['值得复现', '面试谈资', '了解即可'],
     fields:
       '1. "baselineGap": 核心痛点与相比 Baseline 的改进（解决什么现有瓶颈，切勿虚构未提及的数据）；\n' +
       '2. "architectureIO": 架构与输入输出（核心模型/模块设计、输入模态与输出形式）；\n' +
@@ -342,6 +343,7 @@ const READING_MODE_PROMPTS = {
   },
   'academic-research': {
     role: '资深学术科研同行与审稿专家',
+    actionTags: ['必读精研', '方法参考', '了解即可'],
     fields:
       '1. "baselineGap": 研究问题与动机（针对什么科学或技术问题，现有工作的核心不足是什么）；\n' +
       '2. "architectureIO": 核心方法与创新（提出的关键理论、算法或实验范式及其新颖性）；\n' +
@@ -350,6 +352,7 @@ const READING_MODE_PROMPTS = {
   },
   'industry-brief': {
     role: '前沿科技产业分析师与技术战略顾问',
+    actionTags: ['重点跟进', '趋势参考', '了解即可'],
     fields:
       '1. "baselineGap": 一句话讲清在干嘛（用通俗语言说明核心产出与解决的业务痛点）；\n' +
       '2. "architectureIO": 技术路线与关键突破（采用什么技术路径，相比上一代方案有何关键跨越）；\n' +
@@ -366,6 +369,7 @@ const READING_MODE_PROMPTS = {
  * @param {AbortSignal} [signal]
  * @param {typeof fetch} [fetchFn]
  * @param {string} [readingMode]
+ * @param {string} [extraContext]
  * @returns {Promise<{ baselineGap: string, architectureIO: string, hardwareBenchmarks: string, codeCritique: string, readingMode: string, generatedAt: string, model: string }>}
  */
 export async function generateInterviewSummary(
@@ -373,7 +377,8 @@ export async function generateInterviewSummary(
   llmConfig,
   signal,
   fetchFn = globalThis.fetch,
-  readingMode = 'job-engineering'
+  readingMode = 'job-engineering',
+  extraContext = ''
 ) {
   const effectiveMode = READING_MODE_PROMPTS[readingMode] ? readingMode : 'job-engineering';
   const modeSpec = READING_MODE_PROMPTS[effectiveMode];
@@ -383,17 +388,20 @@ export async function generateInterviewSummary(
   const codeInfo = paper?.codeUrl
     ? `开源代码: ${paper.codeUrl}${paper.codeStars ? ` (★${paper.codeStars})` : ''}`
     : '暂未发现公开代码';
+  const clippedExtra = typeof extraContext === 'string' && extraContext.trim()
+    ? `\n正文摘录（引言/结论）：\n${extraContext.trim().slice(0, 2500)}`
+    : '';
 
   const systemPrompt =
     `你是${modeSpec.role}。` +
-    '请严格基于提供的论文标题、会议/期刊、摘要与开源信息，输出严格合法的 JSON 对象（不要输出额外 Markdown 说明），包含以下 4 个中文字符串字段：\n' +
+    '请严格基于提供的论文标题、会议/期刊、摘要、正文摘录与开源信息，输出严格合法的 JSON 对象（不要输出额外 Markdown 说明），包含以下 4 个中文字符串字段：\n' +
     modeSpec.fields;
 
   const userPrompt =
     `论文标题: ${title}\n` +
     `发表/来源: ${venue}\n` +
     `${codeInfo}\n` +
-    `摘要: ${abstract}\n\n` +
+    `摘要: ${abstract}${clippedExtra}\n\n` +
     '请输出严格 JSON：{"baselineGap":"...","architectureIO":"...","hardwareBenchmarks":"...","codeCritique":"..."}';
 
   const { content, model } = await callChatCompletion(
@@ -452,6 +460,9 @@ export async function batchRerankPapers(papers, settings, options = {}) {
   }
 
   const readingMode = settings?.readingMode || 'job-engineering';
+  const modeSpec = READING_MODE_PROMPTS[readingMode] || READING_MODE_PROMPTS['job-engineering'];
+  const actionTags = modeSpec.actionTags;
+  const actionTagChoices = actionTags.map((t) => `"${t}"`).join(' | ');
   const modeHint =
     readingMode === 'academic-research'
       ? '侧重科研创新性、实验严谨性与学术延伸价值'
@@ -462,9 +473,9 @@ export async function batchRerankPapers(papers, settings, options = {}) {
   const systemPrompt =
     `你是学术论文精排与中文简报助手。用户关注专题：${focusDesc}。评估视角：${modeHint}。\n` +
     '请评估每篇论文对用户的参考价值（0-10分，8-10分为高度契合且方法扎实/有实验或开源证据，5-7分为一般相关，0-4分为偏离关注方向的论文）。\n' +
-    '请只输出严格 JSON：{"aiScore": 数字(0到10), "aiTitleZh": "20字以内精准中文标题", "aiOneLiner": "45字以内人话说明(解决啥问题/用啥方法/核心亮点)", "aiActionTag": "值得复现" | "面试谈资" | "了解即可", "aiReason": "20字以内简短理由"}';
+    `请只输出严格 JSON：{"aiScore": 数字(0到10), "aiTitleZh": "20字以内精准中文标题", "aiOneLiner": "45字以内人话说明(解决啥问题/用啥方法/核心亮点)", "aiActionTag": ${actionTagChoices}, "aiReason": "20字以内简短理由"}`;
 
-  const VALID_ACTION_TAGS = new Set(['值得复现', '面试谈资', '了解即可']);
+  const VALID_ACTION_TAGS = new Set(actionTags);
 
   for (const paper of list) {
     if (signal?.aborted) {
@@ -500,10 +511,10 @@ export async function batchRerankPapers(papers, settings, options = {}) {
       const aiActionTag = VALID_ACTION_TAGS.has(rawActionTag)
         ? rawActionTag
         : aiScore >= 8
-          ? '值得复现'
+          ? actionTags[0]
           : aiScore >= 5
-            ? '面试谈资'
-            : '了解即可';
+            ? actionTags[1]
+            : actionTags[2];
 
       const item = { paperId: paper.id, aiScore, aiReason, aiTitleZh, aiOneLiner, aiActionTag };
       results.push(item);

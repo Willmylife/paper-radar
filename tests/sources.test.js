@@ -980,3 +980,62 @@ test('fetchAllEnabledSources records accurate transport, durationMs, and fallbac
   assert.equal(Number.isInteger(hf.durationMs), true);
   assert.ok(hf.durationMs >= 0);
 });
+
+
+test('fetchOpenAlexSource and fetchCrossrefSource preserve volume, issue, and deduplicated affiliations (max 4)', async () => {
+  const oaFetch = async () =>
+    makeResponse({
+      results: [
+        {
+          id: 'https://openalex.org/W999',
+          doi: 'https://doi.org/10.1109/LRA.2026.5555555',
+          display_name: 'Tactile Dexterous Policy',
+          publication_date: '2026-12-10',
+          biblio: { volume: '11', issue: '4' },
+          authorships: [
+            { author: { display_name: 'A' }, institutions: [{ display_name: 'Stanford' }, { display_name: 'MIT' }] },
+            { author: { display_name: 'B' }, institutions: [{ display_name: 'MIT' }, { display_name: 'CMU' }, { display_name: 'Berkeley' }, { display_name: 'ETH Zurich' }] }
+          ],
+          primary_location: { source: { display_name: 'IEEE RA-L' } }
+        }
+      ]
+    });
+
+  const oaPapers = await fetchOpenAlexSource(
+    { id: 'ieee-ral', venue: 'IEEE RA-L', openAlexId: 'S4210169774' },
+    DEFAULT_SETTINGS,
+    { fetchFn: oaFetch, nowMs: () => NOW_MS }
+  );
+
+  assert.equal(oaPapers.length, 1);
+  assert.equal(oaPapers[0].volume, '11');
+  assert.equal(oaPapers[0].issue, '4');
+  assert.deepEqual(oaPapers[0].affiliations, ['Stanford', 'MIT', 'CMU', 'Berkeley']);
+
+  const crFetch = async () =>
+    makeResponse({
+      message: {
+        items: [
+          {
+            DOI: '10.1038/s41586-026-00055-z',
+            title: ['Nature Volume Issue Test'],
+            volume: '638',
+            issue: '8049',
+            author: [{ given: 'Alice', family: 'Wu', affiliation: [{ name: 'Tsinghua' }] }],
+            published: { 'date-parts': [[2026, 12, 5]] }
+          }
+        ]
+      }
+    });
+
+  const crPapers = await fetchCrossrefSource(
+    { id: 'nature', venue: 'Nature', issn: '0028-0836' },
+    DEFAULT_SETTINGS,
+    { fetchFn: crFetch, nowMs: () => NOW_MS }
+  );
+
+  assert.equal(crPapers.length, 1);
+  assert.equal(crPapers[0].volume, '638');
+  assert.equal(crPapers[0].issue, '8049');
+  assert.deepEqual(crPapers[0].affiliations, ['Tsinghua']);
+});

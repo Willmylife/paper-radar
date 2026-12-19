@@ -13,7 +13,17 @@ export const MSG = {
   UPDATE_ALARM: 'UPDATE_ALARM',
   GET_SYNC_STATUS: 'GET_SYNC_STATUS',
   SEARCH_ONLINE: 'SEARCH_ONLINE',
-  SEARCH_JOURNALS: 'SEARCH_JOURNALS'
+  SEARCH_JOURNALS: 'SEARCH_JOURNALS',
+  FETCH_PAPER_DETAIL: 'FETCH_PAPER_DETAIL',
+  FETCH_ARXIV_HTML: 'FETCH_ARXIV_HTML',
+  FETCH_PAPER_REFS: 'FETCH_PAPER_REFS',
+  ADD_SINGLE_PAPER: 'ADD_SINGLE_PAPER'
+};
+
+export const READING_STATUS = {
+  UNREAD: 'unread',
+  TO_READ: 'to-read',
+  DONE: 'done'
 };
 
 export const READING_MODES = {
@@ -22,6 +32,7 @@ export const READING_MODES = {
     name: '求职工程',
     label: '求职 / 工程落地视角',
     cardTitle: 'AI 面试与工程速读',
+    actionTags: ['值得复现', '面试谈资', '了解即可'],
     labels: {
       baselineGap: '核心痛点与改进',
       architectureIO: '架构与输入输出',
@@ -34,6 +45,7 @@ export const READING_MODES = {
     name: '科研读论文',
     label: '科研读论文视角',
     cardTitle: 'AI 科研精读卡',
+    actionTags: ['必读精研', '方法参考', '了解即可'],
     labels: {
       baselineGap: '研究问题与动机',
       architectureIO: '核心方法与创新',
@@ -46,6 +58,7 @@ export const READING_MODES = {
     name: '行业速扫',
     label: '行业趋势速扫视角',
     cardTitle: 'AI 行业速扫卡',
+    actionTags: ['重点跟进', '趋势参考', '了解即可'],
     labels: {
       baselineGap: '一句话讲清在干嘛',
       architectureIO: '技术路线与关键突破',

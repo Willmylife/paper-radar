@@ -1,5 +1,11 @@
-import { STORAGE_KEYS, DEFAULT_SETTINGS, DOMAIN_PACKS, READING_MODES } from './constants.js';
-import { findDuplicateId, mergePaperRecords, selectTopBriefingPapers, scorePaper } from './scoring.js';
+import { STORAGE_KEYS, DEFAULT_SETTINGS, DOMAIN_PACKS, READING_MODES, READING_STATUS } from './constants.js';
+import {
+  findDuplicateId,
+  mergePaperRecords,
+  selectTopBriefingPapers,
+  scorePaper,
+  normalizeUserReadingStatus
+} from './scoring.js';
 
 let memoryStore = {};
 let fallbackQueue = Promise.resolve();
@@ -227,8 +233,10 @@ function pruneUnstarredPapers(papersById, userStateById, settings, nowMs = Date.
   const unstarred = [];
 
   for (const [id, paper] of Object.entries(papersById)) {
-    const isStarred = Boolean(userStateById[id]?.starred);
-    if (isStarred) {
+    const isProtected =
+      Boolean(userStateById[id]?.starred) ||
+      normalizeUserReadingStatus(userStateById[id]) === READING_STATUS.TO_READ;
+    if (isProtected) {
       kept[id] = paper;
       continue;
     }
@@ -318,6 +326,28 @@ export async function upsertPapers(incomingPapers, settings) {
   });
 }
 
+function syncUserReadingState(current = {}, patch = {}) {
+  const next = { ...current, ...patch };
+  const validStatuses = new Set([READING_STATUS.UNREAD, READING_STATUS.TO_READ, READING_STATUS.DONE]);
+
+  if (patch.status !== undefined && validStatuses.has(patch.status)) {
+    next.status = patch.status;
+    next.read = patch.status === READING_STATUS.DONE;
+  } else if (typeof patch.read === 'boolean') {
+    next.read = patch.read;
+    if (patch.read) {
+      next.status = READING_STATUS.DONE;
+    } else {
+      next.status =
+        current.status === READING_STATUS.TO_READ ? READING_STATUS.TO_READ : READING_STATUS.UNREAD;
+    }
+  } else {
+    next.status = normalizeUserReadingStatus(next);
+    next.read = next.status === READING_STATUS.DONE;
+  }
+  return next;
+}
+
 export async function updateUserState(paperId, patch) {
   return withStorageLock(async () => {
     const area = getStorageArea();
@@ -325,8 +355,7 @@ export async function updateUserState(paperId, patch) {
     const userStateById = { ...(data[STORAGE_KEYS.USER_STATE] || {}) };
     const current = userStateById[paperId] || {};
     userStateById[paperId] = {
-      ...current,
-      ...patch,
+      ...syncUserReadingState(current, patch),
       updatedAt: Date.now()
     };
     await area.set({ [STORAGE_KEYS.USER_STATE]: userStateById });
@@ -363,10 +392,13 @@ export async function saveSyncMeta(patch) {
 export function computeUnreadBadgeCount(papersById, userStateById, settings, nowMs = Date.now()) {
   if (!papersById || typeof papersById !== 'object') return 0;
   const states = userStateById || {};
-  const { topPapers } = selectTopBriefingPapers(papersById, states, settings, nowMs);
+  const { topPapers } = selectTopBriefingPapers(papersById, states, settings, {
+    nowMs,
+    unreadOnly: true
+  });
   let count = 0;
   for (const paper of topPapers) {
-    if (!states[paper.id]?.read) {
+    if (normalizeUserReadingStatus(states[paper.id]) === READING_STATUS.UNREAD) {
       count += 1;
     }
   }
@@ -479,6 +511,7 @@ export async function markPapersRead(paperIds) {
       userStateById[id] = {
         ...current,
         read: true,
+        status: READING_STATUS.DONE,
         updatedAt: now
       };
       markedCount += 1;
@@ -486,6 +519,107 @@ export async function markPapersRead(paperIds) {
 
     await area.set({ [STORAGE_KEYS.USER_STATE]: userStateById });
     return { markedCount };
+  });
+}
+
+export async function upsertSinglePaper(rawPaper, settings, initialUserState = null) {
+  return withStorageLock(async () => {
+    const area = getStorageArea();
+    const data = await area.get([
+      STORAGE_KEYS.PAPERS,
+      STORAGE_KEYS.USER_STATE,
+      STORAGE_KEYS.SETTINGS
+    ]);
+    const papersById = { ...(data[STORAGE_KEYS.PAPERS] || {}) };
+    const userStateById = { ...(data[STORAGE_KEYS.USER_STATE] || {}) };
+    const effectiveSettings = mergeSettings(settings || data[STORAGE_KEYS.SETTINGS]);
+
+    const scored = scorePaper(rawPaper, effectiveSettings);
+    const candidate = {
+      ...rawPaper,
+      id: rawPaper.id || (rawPaper.arxivId ? `arxiv:${rawPaper.arxivId}` : rawPaper.doi ? `doi:${rawPaper.doi}` : `paper-${Date.now()}`),
+      score: typeof rawPaper.score === 'number' && rawPaper.score > 0 ? rawPaper.score : scored.score,
+      matchedTracks: scored.matchedTracks,
+      matchedKeywords: scored.matchedKeywords,
+      hasRealRobotSignal: Boolean(rawPaper.hasRealRobotSignal || scored.hasRealRobotSignal),
+      hasCode: Boolean(rawPaper.hasCode || scored.hasCode || rawPaper.codeUrl),
+      bucketId: scored.bucketId,
+      digest: scored.digest
+    };
+
+    const dupId = papersById[candidate.id]
+      ? candidate.id
+      : findDuplicateId(candidate, papersById);
+
+    let paperId;
+    let added = false;
+    if (dupId && papersById[dupId]) {
+      papersById[dupId] = mergePaperRecords(papersById[dupId], candidate);
+      paperId = dupId;
+    } else {
+      papersById[candidate.id] = {
+        ...candidate,
+        venueHistory: Array.isArray(candidate.venueHistory)
+          ? candidate.venueHistory
+          : candidate.venue
+            ? [candidate.venue]
+            : []
+      };
+      paperId = candidate.id;
+      added = true;
+    }
+
+    const toWrite = { [STORAGE_KEYS.PAPERS]: papersById };
+
+    if (initialUserState && typeof initialUserState === 'object') {
+      const currentU = userStateById[paperId] || {};
+      userStateById[paperId] = {
+        ...syncUserReadingState(currentU, initialUserState),
+        updatedAt: Date.now()
+      };
+      toWrite[STORAGE_KEYS.USER_STATE] = userStateById;
+    }
+
+    await area.set(toWrite);
+    return { paperId, paper: papersById[paperId], added };
+  });
+}
+
+export async function updatePaperEnrichment(paperId, enrichmentPatch) {
+  return withStorageLock(async () => {
+    if (!paperId || !enrichmentPatch || typeof enrichmentPatch !== 'object') return null;
+    const area = getStorageArea();
+    const data = await area.get(STORAGE_KEYS.PAPERS);
+    const papersById = { ...(data[STORAGE_KEYS.PAPERS] || {}) };
+    const existing = papersById[paperId];
+    if (!existing) return null;
+
+    const exAff = Array.isArray(existing.affiliations) ? existing.affiliations : [];
+    const inAff = Array.isArray(enrichmentPatch.affiliations) ? enrichmentPatch.affiliations : [];
+    const mergedAff = Array.from(new Set([...exAff, ...inAff].filter(Boolean))).slice(0, 4);
+
+    papersById[paperId] = {
+      ...existing,
+      citationCount:
+        typeof enrichmentPatch.citationCount === 'number'
+          ? enrichmentPatch.citationCount
+          : existing.citationCount ?? null,
+      influentialCitationCount:
+        typeof enrichmentPatch.influentialCitationCount === 'number'
+          ? enrichmentPatch.influentialCitationCount
+          : existing.influentialCitationCount ?? null,
+      tldr: enrichmentPatch.tldr || existing.tldr || '',
+      affiliations: mergedAff,
+      openAccessPdfUrl: enrichmentPatch.openAccessPdfUrl || existing.openAccessPdfUrl || '',
+      s2PaperId: enrichmentPatch.s2PaperId || existing.s2PaperId || '',
+      s2EnrichedAt: enrichmentPatch.s2EnrichedAt || existing.s2EnrichedAt || new Date().toISOString(),
+      arxivId: existing.arxivId || enrichmentPatch.arxivId || '',
+      pdfUrl: existing.pdfUrl || enrichmentPatch.pdfUrl || '',
+      abstract: existing.abstract || enrichmentPatch.abstract || ''
+    };
+
+    await area.set({ [STORAGE_KEYS.PAPERS]: papersById });
+    return papersById[paperId];
   });
 }
 

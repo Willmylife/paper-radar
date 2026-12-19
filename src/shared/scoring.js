@@ -2,6 +2,7 @@ import {
   BUCKETS,
   TRACKS,
   DOMAIN_PACKS,
+  READING_STATUS,
   DEFAULT_NEGATIVE_KEYWORDS,
   DEFAULT_LAB_WHITELIST
 } from './constants.js';
@@ -293,8 +294,8 @@ export function classifyPaperBucket(paper, settings = {}) {
 
   if (Array.isArray(settings?.topics)) {
     if (settings.topics.length === 0) return 'general';
-    let bestId = settings.topics[0].id;
-    let bestScore = -1;
+    let bestId = 'unmatched';
+    let bestScore = 0;
     for (const topic of settings.topics) {
       const kws = [
         ...(Array.isArray(topic.anchors) ? topic.anchors : []),
@@ -311,7 +312,7 @@ export function classifyPaperBucket(paper, settings = {}) {
         bestId = topic.id;
       }
     }
-    return bestId;
+    return bestScore > 0 ? bestId : 'unmatched';
   }
 
   // Legacy V2/V3 fallback when settings.topics is not provided
@@ -695,6 +696,18 @@ export function mergePaperRecords(existing, incoming) {
   const codeStars =
     exStars !== null && inStars !== null ? Math.max(exStars, inStars) : (exStars ?? inStars);
 
+  const exAff = Array.isArray(existing.affiliations) ? existing.affiliations : [];
+  const inAff = Array.isArray(incoming.affiliations) ? incoming.affiliations : [];
+  const affiliations = Array.from(new Set([...exAff, ...inAff].filter(Boolean))).slice(0, 4);
+
+  const exCit = typeof existing.citationCount === 'number' && Number.isFinite(existing.citationCount) ? existing.citationCount : null;
+  const inCit = typeof incoming.citationCount === 'number' && Number.isFinite(incoming.citationCount) ? incoming.citationCount : null;
+  const citationCount = exCit !== null && inCit !== null ? Math.max(exCit, inCit) : (exCit ?? inCit);
+
+  const exInfCit = typeof existing.influentialCitationCount === 'number' && Number.isFinite(existing.influentialCitationCount) ? existing.influentialCitationCount : null;
+  const inInfCit = typeof incoming.influentialCitationCount === 'number' && Number.isFinite(incoming.influentialCitationCount) ? incoming.influentialCitationCount : null;
+  const influentialCitationCount = exInfCit !== null && inInfCit !== null ? Math.max(exInfCit, inInfCit) : (exInfCit ?? inInfCit);
+
   return {
     ...existing,
     arxivId: existing.arxivId || incoming.arxivId || '',
@@ -705,6 +718,9 @@ export function mergePaperRecords(existing, incoming) {
       Array.isArray(existing.authors) && existing.authors.length >= (incoming.authors?.length || 0)
         ? existing.authors
         : incoming.authors || [],
+    affiliations,
+    volume: existing.volume || incoming.volume || '',
+    issue: existing.issue || incoming.issue || '',
     publishedAt: existing.publishedAt || incoming.publishedAt || incoming.fetchedAt || Date.now(),
     fetchedAt: Math.max(Number(existing.fetchedAt || 0), Number(incoming.fetchedAt || 0)) || Date.now(),
     venue,
@@ -712,10 +728,16 @@ export function mergePaperRecords(existing, incoming) {
     sourceIds,
     paperUrl: !isArxivVenue(venue) && incoming.paperUrl ? incoming.paperUrl : existing.paperUrl || incoming.paperUrl || '',
     pdfUrl: existing.pdfUrl || incoming.pdfUrl || '',
+    openAccessPdfUrl: existing.openAccessPdfUrl || incoming.openAccessPdfUrl || '',
     codeUrl: existing.codeUrl || incoming.codeUrl || '',
     codeStars,
     anonCodeUrl: existing.anonCodeUrl || incoming.anonCodeUrl || '',
     projectUrl: existing.projectUrl || incoming.projectUrl || '',
+    citationCount,
+    influentialCitationCount,
+    tldr: existing.tldr || incoming.tldr || '',
+    s2PaperId: existing.s2PaperId || incoming.s2PaperId || '',
+    s2EnrichedAt: existing.s2EnrichedAt || incoming.s2EnrichedAt || '',
     score: Math.max(Number(existing.score ?? 0), Number(incoming.score ?? 0)),
     aiScore: existing.aiScore ?? incoming.aiScore ?? null,
     aiReason: existing.aiReason || incoming.aiReason || '',
@@ -732,17 +754,181 @@ export function mergePaperRecords(existing, incoming) {
   };
 }
 
+export function normalizeUserReadingStatus(userState) {
+  const s = userState?.status;
+  if (s === READING_STATUS.TO_READ || s === READING_STATUS.DONE || s === READING_STATUS.UNREAD) {
+    return s;
+  }
+  return userState?.read ? READING_STATUS.DONE : READING_STATUS.UNREAD;
+}
+
+export function isSubscribedJournalPaper(paper, settings = {}) {
+  if (!paper) return false;
+  const journals = Array.isArray(settings?.journals) ? settings.journals : [];
+  if (journals.length === 0) return false;
+
+  const paperSourceIds = new Set(
+    [
+      paper.sourceId,
+      ...(Array.isArray(paper.sourceIds) ? paper.sourceIds : [])
+    ]
+      .filter(Boolean)
+      .map((s) => String(s).trim().toLowerCase())
+  );
+  const paperVenue = String(paper.venue || '').trim().toLowerCase();
+
+  for (const j of journals) {
+    if (!j || j.enabled === false) continue;
+    const jIds = [j.id, j.openAlexId, j.issn]
+      .filter(Boolean)
+      .map((s) => String(s).trim().toLowerCase());
+    if (jIds.some((id) => paperSourceIds.has(id))) {
+      return true;
+    }
+    const jNames = [j.name, j.venue]
+      .filter(Boolean)
+      .map((s) => String(s).trim().toLowerCase());
+    if (paperVenue && jNames.some((n) => paperVenue === n)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function getTimeBucket(paper, nowMs = Date.now()) {
+  const ts = new Date(paper?.publishedAt || paper?.fetchedAt || 0).getTime();
+  if (!Number.isFinite(ts) || ts <= 0) {
+    return { id: 'earlier', label: '更早' };
+  }
+  const ageMs = nowMs - ts;
+  if (ageMs <= 24 * 60 * 60 * 1000) {
+    return { id: 'today', label: '今天' };
+  }
+  if (ageMs <= 7 * 24 * 60 * 60 * 1000) {
+    return { id: 'week', label: '本周' };
+  }
+  return { id: 'earlier', label: '更早' };
+}
+
+function formatCompactCount(n) {
+  if (n >= 1000) {
+    return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  }
+  return String(n);
+}
+
+export function extractPaperSignals(paper, settings = {}) {
+  if (!paper) return [];
+  const signals = [];
+
+  if (typeof paper.codeStars === 'number' && paper.codeStars > 0) {
+    signals.push({ kind: 'code', label: `★${formatCompactCount(paper.codeStars)}` });
+  } else if (paper.hasCode || paper.codeUrl) {
+    signals.push({ kind: 'code', label: '有代码' });
+  }
+
+  if (typeof paper.citationCount === 'number' && paper.citationCount > 0) {
+    signals.push({ kind: 'citation', label: `被引 ${formatCompactCount(paper.citationCount)}` });
+  }
+
+  const labWhitelist = Array.isArray(settings?.labWhitelist)
+    ? settings.labWhitelist
+    : DEFAULT_LAB_WHITELIST;
+  const authorBlob = [
+    ...(Array.isArray(paper.authors) ? paper.authors : []),
+    ...(Array.isArray(paper.affiliations) ? paper.affiliations : []),
+    paper.comment || ''
+  ]
+    .join(' ')
+    .toLowerCase();
+  const matchedLab = labWhitelist.find((lab) => {
+    const l = String(lab || '').trim().toLowerCase();
+    return l && authorBlob.includes(l);
+  });
+  if (matchedLab) {
+    signals.push({ kind: 'lab', label: matchedLab });
+  } else if (Array.isArray(paper.affiliations) && paper.affiliations[0]) {
+    signals.push({ kind: 'lab', label: String(paper.affiliations[0]).slice(0, 24) });
+  }
+
+  if (paper.hasRealRobotSignal) {
+    signals.push({ kind: 'hardware', label: '真机验证' });
+  }
+
+  if (isSubscribedJournalPaper(paper, settings)) {
+    signals.push({ kind: 'venue', label: '订阅期刊' });
+  }
+
+  return signals.slice(0, 4);
+}
+
+const SENTENCE_ROLE_RULES = [
+  {
+    role: 'code',
+    roleLabel: '开源',
+    patterns: [/github\.com\//i, /code is available/i, /open[- ]source/i, /project page/i, /开源/, /代码地址/]
+  },
+  {
+    role: 'result',
+    roleLabel: '实验/结论',
+    patterns: [
+      /\b(outperform|achieve|demonstrate|experiment|evaluate|results show|accuracy|success rate|state-of-the-art|sota)\b/i,
+      /实验表明|结果表明|准确率|成功率/
+    ]
+  },
+  {
+    role: 'method',
+    roleLabel: '方法',
+    patterns: [
+      /\b(we propose|we present|we introduce|we develop|in this paper|our method|our approach|framework|architecture|algorithm)\b/i,
+      /本文提出|我们提出|设计了/
+    ]
+  },
+  {
+    role: 'background',
+    roleLabel: '背景',
+    patterns: [
+      /\b(challenge|limitation|however|despite|crucial|fundamental)\b/i,
+      /背景|挑战|局限|然而/
+    ]
+  }
+];
+
+export function segmentAbstractSentences(abstract) {
+  if (!abstract || typeof abstract !== 'string') return [];
+  const cleaned = abstract.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return [];
+
+  const rawSentences = cleaned
+    .split(/(?<=[.!?。！？])\s+(?=[A-Z0-9\u4e00-\u9fff])|(?<=[。！？])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  return rawSentences.map((text, idx) => {
+    for (const rule of SENTENCE_ROLE_RULES) {
+      if (rule.patterns.some((re) => re.test(text))) {
+        return { role: rule.role, roleLabel: rule.roleLabel, text };
+      }
+    }
+    if (idx === 0) {
+      return { role: 'background', roleLabel: '背景', text };
+    }
+    return { role: 'general', roleLabel: '', text };
+  });
+}
+
 export function isInboxPaper(paper, userState, settings = {}, nowMs = Date.now()) {
   if (!paper) return false;
   if (userState?.hidden) return false;
 
   const threshold = Number(settings?.inboxScoreThreshold ?? 4);
   const isJournal = Boolean(paper.venue && !isArxivVenue(paper.venue));
+  const isSubscribed = isSubscribedJournalPaper(paper, settings);
   const windowDays = isJournal
     ? Number(settings?.journalInboxWindowDays ?? 45)
     : Number(settings?.inboxWindowDays ?? 7);
   const score = Number(paper.score ?? 0);
-  if (score < threshold) return false;
+  if (score < threshold && !isSubscribed) return false;
 
   const ts = new Date(paper.publishedAt || paper.fetchedAt || 0).getTime();
   if (!Number.isFinite(ts) || ts <= 0) return false;
@@ -759,7 +945,11 @@ function computePriorityScore(paper) {
   return aiPart + localPart + codePart + realPart;
 }
 
-export function selectTopBriefingPapers(papersById, userStateById, settings = {}, nowMs = Date.now()) {
+export function selectTopBriefingPapers(papersById, userStateById, settings = {}, options = {}) {
+  const opts = typeof options === 'number' ? { nowMs: options } : options || {};
+  const nowMs = opts.nowMs ?? Date.now();
+  const unreadOnly = Boolean(opts.unreadOnly);
+
   const papers = papersById || {};
   const states = userStateById || {};
   const threshold = Number(settings?.inboxScoreThreshold ?? 4);
@@ -777,9 +967,13 @@ export function selectTopBriefingPapers(papersById, userStateById, settings = {}
     allInboxByBucket[bucket.id] = [];
   }
 
+  const isUnreadAllowed = (id) =>
+    !unreadOnly || normalizeUserReadingStatus(states[id]) === READING_STATUS.UNREAD;
+
   const allInboxPapers = [];
   const seenIds = new Set();
   for (const [id, paper] of Object.entries(papers)) {
+    if (!isUnreadAllowed(id)) continue;
     if (!isInboxPaper(paper, states[id], settings, nowMs)) continue;
     const bucketId = classifyPaperBucket(paper, settings);
     const enriched = paper.bucketId === bucketId ? paper : { ...paper, bucketId };
@@ -805,8 +999,9 @@ export function selectTopBriefingPapers(papersById, userStateById, settings = {}
 
     for (const [id, paper] of Object.entries(papers)) {
       if (!paper || seenIds.has(id)) continue;
+      if (!isUnreadAllowed(id)) continue;
       if (states[id]?.hidden) continue;
-      if (Number(paper.score ?? 0) < threshold) continue;
+      if (Number(paper.score ?? 0) < threshold && !isSubscribedJournalPaper(paper, settings)) continue;
 
       const bucketId = classifyPaperBucket(paper, settings);
       const enriched = paper.bucketId === bucketId ? paper : { ...paper, bucketId };
@@ -844,7 +1039,12 @@ export function selectTopBriefingPapers(papersById, userStateById, settings = {}
   const topIds = [];
   const groupedTop = [];
 
-  for (const bucket of activeBuckets) {
+  const bucketsToIterate =
+    allInboxByBucket.unmatched && allInboxByBucket.unmatched.length > 0
+      ? [...activeBuckets, { id: 'unmatched', name: '订阅期刊 / 其他', shortName: '其他' }]
+      : activeBuckets;
+
+  for (const bucket of bucketsToIterate) {
     const bucketPapers = allInboxByBucket[bucket.id] || [];
     if (bucketPapers.length === 0) continue;
 

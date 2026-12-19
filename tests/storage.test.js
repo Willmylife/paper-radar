@@ -17,7 +17,9 @@ import {
   formatPaperBibtex,
   exportStarredMarkdown,
   rescoreAllCachedPapers,
-  markPapersRead
+  markPapersRead,
+  upsertSinglePaper,
+  updatePaperEnrichment
 } from '../src/shared/storage.js';
 
 function installMockChromeStorage(initial = {}) {
@@ -320,4 +322,85 @@ test('V4.1 rescoreAllCachedPapers, markPapersRead, and formatPaperBibtex', async
   assert.match(arxivBib, /^@misc\{doe2025survey,/);
   assert.match(arxivBib, /eprint = \{2501\.12345\}/);
   assert.match(arxivBib, /archivePrefix = \{arXiv\}/);
+});
+
+test('V5 bidirectional status sync, to-read prune protection, upsertSinglePaper, and updatePaperEnrichment', async () => {
+  const now = Date.now();
+  const veryOld = now - 150 * 24 * 60 * 60 * 1000;
+
+  installMockChromeStorage({
+    [STORAGE_KEYS.PAPERS]: {
+      'old-toread': {
+        id: 'old-toread',
+        title: 'Old To-Read Paper',
+        score: 7,
+        publishedAt: veryOld,
+        venue: 'arXiv cs.RO'
+      }
+    },
+    [STORAGE_KEYS.USER_STATE]: {
+      'old-toread': { status: 'to-read', read: false, starred: false }
+    }
+  });
+
+  // Bidirectional status sync
+  let u = await updateUserState('p-sync', { status: 'done' });
+  assert.equal(u.status, 'done');
+  assert.equal(u.read, true);
+
+  u = await updateUserState('p-sync', { status: 'to-read' });
+  assert.equal(u.status, 'to-read');
+  assert.equal(u.read, false);
+
+  u = await updateUserState('p-sync', { read: false });
+  assert.equal(u.status, 'to-read');
+
+  // markPapersRead sets status: 'done' and read: true
+  await markPapersRead(['p-sync']);
+  let all = await loadAllData();
+  assert.equal(all.userStateById['p-sync'].status, 'done');
+  assert.equal(all.userStateById['p-sync'].read, true);
+
+  // upsertPapers protects status === 'to-read' from pruning
+  const pruneRes = await upsertPapers(
+    [{ id: 'new-1', title: 'New Paper', score: 6, publishedAt: now, venue: 'arXiv cs.RO' }],
+    { ...DEFAULT_SETTINGS, pruneDays: 90 }
+  );
+  assert.equal(pruneRes.pruned, 0);
+  all = await loadAllData();
+  assert.ok(all.papersById['old-toread']);
+
+  // upsertSinglePaper
+  const singleRes = await upsertSinglePaper(
+    {
+      id: 'arxiv:2504.99999',
+      arxivId: '2504.99999',
+      title: 'Vision-Language-Action Manipulation',
+      abstract: 'Real-world Franka evaluation.',
+      venue: 'arXiv cs.RO',
+      publishedAt: new Date(now).toISOString()
+    },
+    DEFAULT_SETTINGS,
+    { status: 'to-read' }
+  );
+  assert.equal(singleRes.added, true);
+  assert.equal(singleRes.paperId, 'arxiv:2504.99999');
+
+  // updatePaperEnrichment
+  const enriched = await updatePaperEnrichment('arxiv:2504.99999', {
+    citationCount: 88,
+    influentialCitationCount: 12,
+    tldr: 'A fast VLA model.',
+    affiliations: ['UC Berkeley'],
+    openAccessPdfUrl: 'https://arxiv.org/pdf/2504.99999.pdf',
+    s2PaperId: 's2-99999',
+    s2EnrichedAt: '2025-04-10T00:00:00Z'
+  });
+  assert.equal(enriched.citationCount, 88);
+  assert.equal(enriched.tldr, 'A fast VLA model.');
+  assert.deepEqual(enriched.affiliations, ['UC Berkeley']);
+
+  all = await loadAllData();
+  assert.equal(all.userStateById['arxiv:2504.99999'].status, 'to-read');
+  assert.equal(all.userStateById['arxiv:2504.99999'].read, false);
 });
